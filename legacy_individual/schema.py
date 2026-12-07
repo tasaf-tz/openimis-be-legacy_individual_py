@@ -3,6 +3,8 @@ import graphene_django_optimizer as gql_optimizer
 from django.db.models import Q
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Upper
+from django.utils.translation import gettext_lazy as _
+from graphql_jwt.exceptions import JSONWebTokenError
 
 from core.schema import OrderedDjangoFilterConnectionField
 from location.apps import LocationConfig
@@ -30,8 +32,25 @@ from legacy_individual.models import (
 )
 
 
+class AuthenticatedNodeField(graphene.relay.node.NodeField):
+    def get_resolver(self, parent_resolver):
+        resolve_node = super().get_resolver(parent_resolver)
+
+        def resolve(root, info, **kwargs):
+            user = getattr(getattr(info, "context", None), "user", None)
+            if user is None or not user.is_authenticated:
+                raise JSONWebTokenError(_("unauthenticated"))
+            return resolve_node(root, info, **kwargs)
+
+        return resolve
+
+
+def node_field(*args, **kwargs):
+    return AuthenticatedNodeField(graphene.relay.Node, *args, **kwargs)
+
+
 class Query(graphene.ObjectType):
-    legacy_individual = graphene.relay.Node.Field(LegacyIndividualGQLType)
+    legacy_individual = node_field(LegacyIndividualGQLType)
     legacy_individuals = OrderedDjangoFilterConnectionField(
         LegacyIndividualGQLType,
         orderBy=graphene.List(of_type=graphene.String),
@@ -40,7 +59,7 @@ class Query(graphene.ObjectType):
         import_batch_id=graphene.String(),
     )
 
-    legacy_group = graphene.relay.Node.Field(LegacyGroupGQLType)
+    legacy_group = node_field(LegacyGroupGQLType)
     legacy_groups = OrderedDjangoFilterConnectionField(
         LegacyGroupGQLType,
         orderBy=graphene.List(of_type=graphene.String),
@@ -49,13 +68,13 @@ class Query(graphene.ObjectType):
         import_batch_id=graphene.String(),
     )
 
-    legacy_group_individual = graphene.relay.Node.Field(LegacyGroupIndividualGQLType)
+    legacy_group_individual = node_field(LegacyGroupIndividualGQLType)
     legacy_group_individuals = OrderedDjangoFilterConnectionField(
         LegacyGroupIndividualGQLType,
         orderBy=graphene.List(of_type=graphene.String),
     )
 
-    legacy_import_batch = graphene.relay.Node.Field(LegacyImportBatchGQLType)
+    legacy_import_batch = node_field(LegacyImportBatchGQLType)
     legacy_import_batches = OrderedDjangoFilterConnectionField(
         LegacyImportBatchGQLType,
         orderBy=graphene.List(of_type=graphene.String),
